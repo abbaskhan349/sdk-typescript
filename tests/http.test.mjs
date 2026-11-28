@@ -1435,6 +1435,46 @@ test("absent or unusable CODE-only results never complete", async (t) => {
   }
 });
 
+test("waiting matches the review ID in any letter case but refuses another review", async (t) => {
+  const lower = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+  let served;
+  const { baseUrl, calls } = await server(t, (_, response) =>
+    json(response, 200, { ...review(), id: served }),
+  );
+  const client = new ProoflineClient({ baseUrl, token });
+  for (const [asked, returned] of [
+    [lower.toUpperCase(), lower],
+    [lower, lower.toUpperCase()],
+    [lower, lower],
+  ]) {
+    served = returned;
+    const result = await client.waitForReview(orgId, asked);
+    assert.equal(result.status, "COMPLETED", `${asked} -> ${returned}`);
+    assert.equal(result.review.id, returned);
+    // The request and the review URL keep the caller's spelling.
+    assert.equal(
+      calls.at(-1).url,
+      `/api/v1/organizations/${orgId}/reviews/${asked}`,
+    );
+    assert.ok(result.reviewUrl.endsWith(`/reviews/${asked}`));
+  }
+  for (const returned of [
+    "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c",
+    lower.toUpperCase().replace("A5B", "A5C"),
+    42,
+    null,
+  ]) {
+    served = returned;
+    await assert.rejects(
+      client.waitForReview(orgId, lower.toUpperCase()),
+      (error) =>
+        error instanceof ProoflineError &&
+        error.type === "urn:proofline:sdk:invalid-response",
+      String(returned),
+    );
+  }
+});
+
 test("the wait timeout includes an in-flight request and returns the retained review URL", async (t) => {
   let mode = "pending";
   const fixture = await server(t, (_, response) => {
